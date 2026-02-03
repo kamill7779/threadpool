@@ -12,11 +12,95 @@
 #include <condition_variable>
 #include <functional>
 
+class Task;
+
+class Semaphore {
+public:
+    Semaphore(int limit = 0) : limit_(limit){}
+    ~Semaphore() = default; 
+
+    void wait(){
+        std::unique_lock<std::mutex> lock(mtx_);
+        cond_.wait(lock,[&]()->bool{return limit_> 0;});
+        limit_ --;
+    }
+
+    void post(){
+        std::unique_lock<std::mutex> lock(mtx_);
+        limit_++;
+        cond_.notify_all();
+    }
+private:
+    int limit_;
+    std::mutex mtx_;
+    std::condition_variable cond_;
+};
+
+class Any {
+public:
+    Any() = default;
+    ~Any() = default;
+
+    Any(const Any&) = delete;
+    Any& operator= (const Any&) = delete;
+    Any(Any&&) = default;
+    Any& operator= (Any&&) = default;
+
+    template<typename T>
+    Any(T data) : base_(std::make_unique<Derive<T>>(data)){}
+
+    template<typename T>
+    T cast_(){
+        Derive<T> *pd = dynamic_cast<Derive<T>*>(base_.get());
+        if(pd == nullptr){
+            throw "type mismatch";
+        }
+        return pd->data_;
+    }
+
+private:
+    class Base{
+    public:
+        virtual ~Base() = default;
+    };
+
+    template<typename T>
+    class Derive : public Base{
+    public:
+        Derive(T data) : data_(data){}
+        T data_;
+    };
+
+private:
+    std::unique_ptr<Base> base_;
+};
+
+class Result {
+public:
+    Result();
+    ~Result() = default;
+    Result(std::shared_ptr<Task> task,bool isValid);
+
+    void setVal(Any);
+    Any get();
+
+private:
+    Any any_;
+    Semaphore sem_;
+    std::shared_ptr<Task> task_;
+    std::atomic_bool isValid_;
+};
+
 class Task {
 public:
+    Task();
     virtual ~Task() = default;
 
-    virtual void run() = 0;
+    virtual Any run() = 0;
+    void exec();
+    void setResult(Result* res);
+private:
+    Result* result_; // avoid circular ref - analyse its lifetime
 };
 
 enum class PoolMode {
@@ -42,7 +126,7 @@ public:
 
     void setMode(PoolMode);
     void setTaskQueueThreshHold(int);
-    void submitTask(std::shared_ptr<Task> sp);
+    Result submitTask(std::shared_ptr<Task> sp);
     void start(int);
 
     ThreadPool(const ThreadPool&) = delete;

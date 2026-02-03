@@ -11,18 +11,30 @@
 class MyTask : public Task
 {
 public:
-    void run(){
+    MyTask(int begin, int end):begin_(begin),end_(end){}
+    Any run(){
         std::cout<<"[MyTask " << std::this_thread::get_id() <<" doing something ...]"<< std::endl;
-        std::this_thread::sleep_for(std::chrono::seconds(5));
+        int sum = 0;
+        for(int i = begin_;i<=end_;i++) sum+=i;
+        return sum;
     }
+private:
+    int begin_;
+    int end_;
 };
 
 int main() {
     ThreadPool pool;
     pool.start(4);
     
-    const int TASK_SIZE_ = 10;
-    for(int i=0;i<TASK_SIZE_;i++) pool.submitTask(std::make_shared<MyTask>());
+    Result res1 = pool.submitTask(std::make_shared<MyTask>(1,100000));
+    Result res2 = pool.submitTask(std::make_shared<MyTask>(100000,200000));
+    Result res3 = pool.submitTask(std::make_shared<MyTask>(200000,300000));
+    int sum1 = res1.get().cast_<int>();
+    int sum2 = res2.get().cast_<int>();
+    int sum3 = res3.get().cast_<int>();
+
+    std::cout << (sum1+sum2+sum3) << std::endl;
 
     getchar();
     // std::this_thread::sleep_for(std::chrono::seconds(5));

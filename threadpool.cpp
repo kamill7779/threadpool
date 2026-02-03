@@ -10,6 +10,47 @@
 
 constexpr int TASK_MAX_THRESHHOLD = 4;
 
+Result::Result(std::shared_ptr<Task> task,bool isValid):isValid_(isValid),task_(task){
+    task_->setResult(this);
+}
+
+Any Result::get(){
+    if(!isValid_){
+        return "";
+    }
+
+    sem_.wait();
+    return std::move(any_);
+}
+
+void Result::setVal(Any any){
+    this->any_ = std::move(any);
+    sem_.post();
+}
+
+Task::Task() : result_(nullptr){}
+
+void Task::exec(){
+    if(result_ != nullptr){
+        result_->setVal(run());
+    }
+}
+
+void Task::setResult(Result* res){
+    result_ = res;
+}
+
+Thread::Thread(const ThreadFunc &func) : func_(func) {}
+
+Thread::~Thread() {
+
+}
+
+void Thread::start() {
+    std::thread t(func_);
+    t.detach();
+}
+
 ThreadPool::ThreadPool()
     : initThreadSize_(0)
     ,taskSize_(0)
@@ -30,17 +71,21 @@ void ThreadPool:: setTaskQueueThreshHold(int size) {
     taskQueueThreshHold_ = size;
 }
 
-void ThreadPool:: submitTask(std::shared_ptr<Task> sp) {
+Result ThreadPool:: submitTask(std::shared_ptr<Task> sp) {
     // find a thread to run the Task / wait in Q
     std::unique_lock<std::mutex> lock(taskQueueMtx_);
     // the lock use of producer, we need to add a timeout 
     if(!notFull_.wait_for(lock,std::chrono::seconds(1),[&]() -> bool {return taskQueue_.size() < taskQueueThreshHold_;})){
         std::cerr << "Task queue is full, submission is fail.";
+        return Result(sp,false);
     }
     taskQueue_.emplace(sp);
     taskSize_ ++;
     // notify comsumer to awake and do 
     notEmpty_.notify_all();
+
+    // why not task->getResult()?
+    return Result(sp,true);
 }
 
 void ThreadPool:: start(int initThreadSize = 4) {
@@ -79,18 +124,8 @@ void ThreadPool::threadFunc() {
         }
 
         if(task != nullptr){
-            task->run();
+            // task->run();
+            task->exec();
         }
     }
-}
-
-void Thread::start() {
-    std::thread t(func_);
-    t.detach();
-}
-
-Thread::Thread(const ThreadFunc &func) : func_(func) {}
-
-Thread::~Thread() {
-
 }
