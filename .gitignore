@@ -1,0 +1,13 @@
+build/
+*.o
+*.obj
+*.exe
+*.out
+*.log
+main
+main.exe
+threadpool.o
+main.o
+.vscode/
+.idea/
+cmake-build-*/
