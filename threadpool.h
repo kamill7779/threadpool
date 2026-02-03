@@ -4,13 +4,13 @@
 
 #ifndef THREADPOOL_H
 #define THREADPOOL_H
-#include <vector>
 #include <queue>
 #include <memory>
 #include <atomic>
 #include <mutex>
 #include <condition_variable>
 #include <functional>
+#include <unordered_map>
 
 class Task;
 
@@ -105,18 +105,21 @@ private:
 
 enum class PoolMode {
     MODE_FIXED,
-    MODE_THREAD,
+    MODE_CACHED,
 };
 
 class Thread {
 public:
     void start();
-    using ThreadFunc = std::function<void()>;
+    using ThreadFunc = std::function<void(int)>;
+    int getId() const;
 
     Thread(const ThreadFunc &func);
     ~Thread();
 private:
     ThreadFunc func_;
+    static int generateId_;
+    int threadId_;
 };
 
 class ThreadPool {
@@ -132,19 +135,26 @@ public:
     ThreadPool(const ThreadPool&) = delete;
     ThreadPool& operator=(const ThreadPool&) = delete;
 private:
-    void threadFunc();
+    void threadFunc(int);
 private:
-    std::vector<std::unique_ptr<Thread>> threads_;
+    std::unordered_map<int, std::unique_ptr<Thread>> threads_;
     std::size_t initThreadSize_ = 0;
+    std::size_t threadSizeThreshHold_;
+    std::atomic_int curThreadSize_ = 0;
 
     std::queue<std::shared_ptr<Task>> taskQueue_;
     std::atomic_uint taskSize_ = 0;
-    int taskQueueThreshHold_ = 100;
+    int taskQueueThreshHold_;
 
     std::mutex taskQueueMtx_;
     std::condition_variable notFull_;
     std::condition_variable notEmpty_;
 
     PoolMode poolMode_ = PoolMode::MODE_FIXED;
+    bool isPoolRunning_ = false;
+    std::atomic_uint idleThreadSize_;
+
+    bool checkRunningState() const;
+    void setThreadSizeThreshHold(int size);
 };
 #endif 
