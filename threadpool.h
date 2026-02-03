@@ -149,6 +149,7 @@ private:
     std::mutex taskQueueMtx_;
     std::condition_variable notFull_;
     std::condition_variable notEmpty_;
+    std::condition_variable exitCond_;
 
     PoolMode poolMode_ = PoolMode::MODE_FIXED;
     bool isPoolRunning_ = false;

@@ -72,7 +72,12 @@ ThreadPool::ThreadPool()
 }
 
 ThreadPool::~ThreadPool() {
+    isPoolRunning_ = false;
 
+    // waiting for all threads returning
+    std::unique_lock<std::mutex> lock(taskQueueMtx_);
+    notEmpty_.notify_all();
+    exitCond_.wait(lock,[&]()->bool{return threads_.size()==0;});
 }
 
 void ThreadPool:: setMode(PoolMode mode) {
@@ -118,7 +123,7 @@ Result ThreadPool:: submitTask(std::shared_ptr<Task> sp) {
     return Result(sp,true);
 }
 
-void ThreadPool:: start(int initThreadSize = 4) {
+void ThreadPool:: start(int initThreadSize = std::thread::hardware_concurrency()) {
     isPoolRunning_ = true;
     initThreadSize_ = initThreadSize;
     curThreadSize_ = initThreadSize;
@@ -139,19 +144,16 @@ void ThreadPool::threadFunc(int threadId) {
     auto lastTime = std::chrono::high_resolution_clock().now();
     
     // get task for task queue and allocate to threads
-    for(;;){
-
+    while(isPoolRunning_){
         std::shared_ptr<Task> task;
-
         //considering where to release the lock ?
         {
             std::unique_lock<std::mutex> lock(taskQueueMtx_);
             // task queue consumer : wait on notEmpty
-            std::cout << "[ThreadPool "<< std::this_thread::get_id() <<"]try to get a task" << std::endl;
-            
-            // cached
-            if(poolMode_ == PoolMode::MODE_CACHED){
-                while(taskQueue_.size()==0){
+            std::cout << "[ThreadPool "<< std::this_thread::get_id() <<"] try to get a task" << std::endl;
+        
+            while(isPoolRunning_ && taskQueue_.size()==0){
+                if(poolMode_ == PoolMode::MODE_CACHED){
                     if(std::cv_status::timeout == notEmpty_.wait_for(lock,std::chrono::seconds(1))){
                         auto now = std::chrono::high_resolution_clock().now();
                         auto dur = std::chrono::duration_cast<std::chrono::seconds>(now-lastTime);
@@ -164,11 +166,13 @@ void ThreadPool::threadFunc(int threadId) {
                             return;
                         }
                     }
-                }
-            }else{
-                notEmpty_.wait(lock, [&]()->bool{return taskQueue_.size() > 0;});
+                }else notEmpty_.wait(lock);
             }
-           
+
+            if(!isPoolRunning_){
+                    break;
+            }
+
             std::cout << "[ThreadPool "<< std::this_thread::get_id() <<"]success getting a task" << std::endl;
             
             idleThreadSize_--;
@@ -189,6 +193,9 @@ void ThreadPool::threadFunc(int threadId) {
         lastTime = std::chrono::high_resolution_clock::now();
         idleThreadSize_++;
     }
+    threads_.erase(threadId);
+    std::cout << "[ThreadPool "<< std::this_thread::get_id() <<"] destroying" << std::endl;
+    exitCond_.notify_all();
 }
 
 bool ThreadPool::checkRunningState() const{
